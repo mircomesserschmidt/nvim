@@ -11,4 +11,6 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
-require("lazy").setup("mirco.plugins")
+require("lazy").setup("mirco.plugins", {
+  rocks = { enabled = false }, -- no plugin here needs luarocks (avoids a :checkhealth error)
+})
