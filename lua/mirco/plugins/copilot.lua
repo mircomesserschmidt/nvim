@@ -1,13 +1,13 @@
 return {
     "github/copilot.vim",
-    config = function ()
-        -- Disable default Tab key mapping
+    init = function()
+        -- Disable default Tab key mapping (must be set before the plugin loads)
         vim.g.copilot_no_tab_map = true
-        -- Custom keybindings for Copilot
-        -- 
-        vim.api.nvim_set_keymap("i", "<C-J>", 'copilot#AcceptWord("<CR>")', { silent = true, expr = true }) -- Accept one word
-        vim.api.nvim_set_keymap("i", "<C-K>", 'copilot#Accept("<CR>")', { silent = true, expr = true })   -- Accept whole suggestion
-        vim.api.nvim_set_keymap("i", "<C-L>", 'copilot#Next("<CR>")', { silent = true, expr = true }) -- Previous suggestion
-        vim.api.nvim_set_keymap("i", "<C-Ö>", 'copilot#Previous("<CR>")', { silent = true, expr = true }) -- Next suggestion
+    end,
+    config = function ()
+        -- Custom keybindings for Copilot (insert mode)
+        vim.keymap.set("i", "<C-J>", "<Plug>(copilot-accept-word)")                                     -- Accept one word
+        vim.keymap.set("i", "<C-K>", 'copilot#Accept("")', { expr = true, replace_keycodes = false }) -- Accept whole suggestion
+        vim.keymap.set("i", "<C-L>", "<Plug>(copilot-next)")                                            -- Next suggestion
     end
 }

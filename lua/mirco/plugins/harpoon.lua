@@ -14,10 +14,7 @@ return {
         vim.keymap.set("n", "<C-j>", function() harpoon:list():select(1) end)
         vim.keymap.set("n", "<C-k>", function() harpoon:list():select(2) end)
         vim.keymap.set("n", "<C-l>", function() harpoon:list():select(3) end)
-        vim.keymap.set("n", "<C-ö>", function() harpoon:list():select(4) end)
-
-        -- Toggle previous & next buffers stored within Harpoon list
-        vim.keymap.set("n", "<C-S-P>", function() harpoon:list():prev() end)
-        vim.keymap.set("n", "<C-S-N>", function() harpoon:list():next() end)
+        -- Ctrl+Ö (and Ctrl+Shift+letter) can't be sent by a terminal, so file 4 is on Ctrl+N
+        vim.keymap.set("n", "<C-n>", function() harpoon:list():select(4) end)
     end
 }
