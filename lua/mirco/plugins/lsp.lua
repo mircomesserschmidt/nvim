@@ -32,30 +32,58 @@ return {
             }
         })
 
+        -- rust-analyzer only understands cargo projects; for loose .rs files (no Cargo.toml)
+        -- load every .rs file in the folder as a "detached file", each its own crate
+        local rust_default = vim.lsp.config.rust_analyzer
+        vim.lsp.config("rust_analyzer", {
+            root_dir = function(bufnr, on_dir)
+                local fname = vim.api.nvim_buf_get_name(bufnr)
+                if vim.fs.root(fname, "Cargo.toml") then return rust_default.root_dir(bufnr, on_dir) end
+                on_dir(vim.fs.dirname(fname))
+            end,
+            before_init = function(params, config)
+                rust_default.before_init(params, config)
+                if not vim.uv.fs_stat(config.root_dir .. "/Cargo.toml") then
+                    params.initializationOptions = vim.tbl_extend("force", params.initializationOptions or {}, {
+                        detachedFiles = vim.fs.find(function(name) return name:match("%.rs$") end,
+                            { path = config.root_dir, type = "file", limit = math.huge }),
+                    })
+                end
+            end,
+        })
+
         -- Lombok support for Java (Mason's jdtls package ships lombok.jar)
         vim.env.JDTLS_JVM_ARGS = "-javaagent:" .. vim.fn.stdpath("data") .. "/mason/share/jdtls/lombok.jar"
 
         require("fidget").setup({})
         require("mason").setup()
-        require("mason-lspconfig").setup({
-            -- installed by Mason and started automatically
-            ensure_installed = {
-                "lua_ls",
-                "rust_analyzer", -- Rust
-                "clangd",        -- C / C++
-                "jdtls",         -- Java (runs on JDK 21+)
-                "ts_ls",         -- JavaScript / TypeScript
-                "gopls",         -- Go (needs `go` installed)
-                "pylsp",         -- Python
-            },
-        })
+        -- installed by Mason and started automatically
+        local servers = {
+            "lua_ls",
+            "rust_analyzer", -- Rust
+            "clangd",        -- C / C++
+            "jdtls",         -- Java (runs on JDK 21+)
+            "ts_ls",         -- JavaScript / TypeScript
+            "pylsp",         -- Python
+        }
+        -- Mason builds gopls with `go install`; without Go the install fails on every start
+        if vim.fn.executable("go") == 1 then
+            table.insert(servers, "gopls")
+        end
+        require("mason-lspconfig").setup({ ensure_installed = servers })
 
         -- LSP keymaps. Built in since Neovim 0.11: K hover, grn rename, gra code action,
         -- grr references, gri implementation, gO symbols, [d ]d diagnostics, <C-s> signature help
         vim.api.nvim_create_autocmd("LspAttach", {
             callback = function(ev)
                 vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Go to definition" })
-                vim.keymap.set("n", "<leader>f", vim.lsp.buf.format, { buffer = ev.buf, desc = "Format file" })
+                -- don't override a buffer's own formatter (notebooks: ruff, see jupyter.lua)
+                local own = vim.api.nvim_buf_call(ev.buf, function()
+                    return vim.fn.maparg("<leader>f", "n", false, true).buffer == 1
+                end)
+                if not own then
+                    vim.keymap.set("n", "<leader>f", vim.lsp.buf.format, { buffer = ev.buf, desc = "Format file" })
+                end
             end,
         })
 

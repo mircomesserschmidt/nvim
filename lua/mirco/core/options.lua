@@ -38,9 +38,17 @@ opt.clipboard:append("unnamedplus")
 -- netrw (<leader>pv, nvim .): show relative line numbers too
 vim.g.netrw_bufsettings = "noma nomod nu rnu nobl nowrap ro"
 
--- reload files that Claude/Codex changed in another tmux pane
-vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
-    callback = function()
-        if vim.fn.getcmdwintype() == "" then vim.cmd.checktime() end
-    end,
-})
+-- reload files that Claude/Codex changed on disk (unmodified buffers reload silently)
+opt.autoread = true
+local function reload()
+    if vim.fn.getcmdwintype() == "" and vim.fn.mode() ~= "c" then vim.cmd("silent! checktime") end
+end
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "TermLeave", "CursorHold" }, { callback = reload })
+-- the AI panels run inside Neovim, so no focus event fires while they write: also poll every second
+vim.fn.timer_start(1000, function() reload() end, { ["repeat"] = -1 })
+
+-- dedicated python for remote plugins (molten) + jupytext CLI
+local nvim_py = vim.fn.expand("~/.local/share/nvim/python-venv/bin")
+vim.g.python3_host_prog = nvim_py .. "/python"
+-- ~/.local/share/nvim/bin first: jupytext wrapper that hides notebook metadata
+vim.env.PATH = vim.fn.expand("~/.local/share/nvim/bin") .. ":" .. nvim_py .. ":" .. vim.env.PATH

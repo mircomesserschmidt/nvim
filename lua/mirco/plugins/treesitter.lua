@@ -10,6 +10,7 @@ return {
         require("nvim-treesitter").install({
             "c", "lua", "vim", "vimdoc", "query", "javascript", "typescript", "tsx",
             "rust", "jsdoc", "bash", "java", "python", "go", "gomod", "markdown", "markdown_inline",
+            "html", "latex", "yaml", -- render-markdown: HTML tags/comments, $math$ in notebooks
         })
 
         -- highlighting + indentation for every filetype that has a parser

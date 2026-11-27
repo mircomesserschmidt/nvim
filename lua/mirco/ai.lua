@@ -1,81 +1,70 @@
--- Claude Code / Codex in a tmux pane to the right of Neovim (Neovim must run inside tmux).
---   toggle: start the tool, hide its pane (it keeps running), show it again
---   send:   type "file" or "file:10-20" into the tool's prompt (you add the question)
--- Panes are tagged with tmux options, so they are found again after restarting Neovim.
+-- Codex in a terminal panel on the right side of Neovim (Claude gets its panel from claudecode.nvim).
+--   toggle: start Codex, hide the panel (Codex keeps running), show it again
+--   send:   type "file" or "file:10-20" into Codex's prompt (you add the question)
+-- Codex edits files on disk; Neovim reloads them (core/options.lua) and gitsigns marks the changes.
 local M = {}
 
-local width = "40%"
-local cmds = {
-    claude = "claude --ide", -- --ide: connect to this Neovim (claudecode.nvim)
-    codex = "codex",
-}
+local width = 0.4 -- share of the screen
+local term = {} -- buf, win, job of the running Codex
 
-local function tmux(...)
-    local res = vim.system({ "tmux", ... }, { text = true }):wait()
-    if res.code == 0 then return vim.trim(res.stdout) end
+local function has_buf() return term.buf and vim.api.nvim_buf_is_valid(term.buf) end
+local function has_win() return term.win and vim.api.nvim_win_is_valid(term.win) end
+
+local function open_win()
+    vim.cmd("botright vsplit")
+    term.win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_width(term.win, math.floor(vim.o.columns * width))
+    vim.wo[term.win].winfixwidth = true
 end
 
-local function in_tmux()
-    if vim.env.TMUX_PANE then return true end
-    vim.notify("Start Neovim inside tmux to use Claude/Codex panes", vim.log.levels.WARN)
-end
-
--- pane of `name` that was started from this Neovim's pane
-local function find(name)
-    local panes = tmux("list-panes", "-s", "-F", "#{pane_id} #{@ai_tool} #{@ai_owner}") or ""
-    for line in panes:gmatch("[^\n]+") do
-        local id, tool, owner = line:match("^(%S+) (%S+) (%S+)$")
-        if tool == name and owner == vim.env.TMUX_PANE then return id end
+local function start()
+    if vim.fn.executable("codex") == 0 then
+        vim.notify("codex is not installed", vim.log.levels.ERROR)
+        return false
     end
+    open_win()
+    term.buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_win_set_buf(term.win, term.buf)
+    term.job = vim.fn.jobstart({ "codex" }, {
+        term = true,
+        cwd = vim.fn.getcwd(),
+        on_exit = function()
+            vim.schedule(function()
+                if has_win() and #vim.api.nvim_tabpage_list_wins(0) > 1 then
+                    vim.api.nvim_win_close(term.win, true)
+                end
+                if has_buf() then vim.api.nvim_buf_delete(term.buf, { force = true }) end
+                term = {}
+            end)
+        end,
+    })
+    vim.cmd.startinsert()
+    return true
 end
 
-local function visible(id)
-    local win = "#{window_id}"
-    return tmux("display", "-p", "-t", id, win) == tmux("display", "-p", "-t", vim.env.TMUX_PANE, win)
-end
-
-local function spawn(name)
-    local cmd = cmds[name]
-    if vim.fn.executable(cmd:match("^%S+")) == 0 then
-        return vim.notify(cmd:match("^%S+") .. " is not installed", vim.log.levels.ERROR)
-    end
-    local id = tmux("split-window", "-h", "-l", width, "-t", vim.env.TMUX_PANE,
-        "-c", vim.fn.getcwd(), "-P", "-F", "#{pane_id}", cmd)
-    if not id then return end
-    tmux("set-option", "-p", "-t", id, "@ai_tool", name)
-    tmux("set-option", "-p", "-t", id, "@ai_owner", vim.env.TMUX_PANE)
-    return id
-end
-
--- show the pane (bring it back if hidden) and focus it
-local function show(id)
-    if visible(id) then
-        tmux("select-pane", "-t", id)
+-- show the panel (start Codex if needed) and focus it
+local function show()
+    if has_win() then
+        vim.api.nvim_set_current_win(term.win)
+    elseif has_buf() then
+        open_win()
+        vim.api.nvim_win_set_buf(term.win, term.buf)
     else
-        tmux("join-pane", "-h", "-l", width, "-s", id, "-t", vim.env.TMUX_PANE)
+        return start()
     end
+    vim.cmd.startinsert()
+    return true
 end
 
-function M.toggle(name)
-    if not in_tmux() then return end
-    local id = find(name)
-    if not id then
-        spawn(name)
-    elseif visible(id) then
-        tmux("break-pane", "-d", "-s", id, "-n", name) -- hide, keeps running in a background window
+function M.toggle()
+    if has_win() then
+        vim.api.nvim_win_hide(term.win)
     else
-        show(id)
+        show()
     end
 end
 
-function M.focus(name)
-    if not in_tmux() then return end
-    local id = find(name)
-    if id then show(id) else spawn(name) end
-end
-
-function M.send(name)
-    if not in_tmux() then return end
+function M.send()
     local text = vim.fn.expand("%:.")
     if text == "" then return end
     if vim.fn.mode():match("[vV\22]") then
@@ -85,14 +74,10 @@ function M.send(name)
         vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
     end
 
-    local id, delay = find(name), 0
-    if not id then
-        id, delay = spawn(name), 1500 -- give the tool time to start
-    end
-    if not id then return end
+    local delay = has_buf() and 0 or 1500 -- give a fresh Codex time to start
+    if not show() then return end
     vim.defer_fn(function()
-        tmux("send-keys", "-t", id, "-l", text .. " ")
-        show(id)
+        if term.job then vim.api.nvim_chan_send(term.job, text .. " ") end
     end, delay)
 end
 
